@@ -177,6 +177,10 @@ impl ChatSession for PiChat {
         Ok(vec![link_notice(NoticeLevel::Info, CONNECTING)])
     }
 
+    fn ready_to_send(&self) -> bool {
+        self.shared.link().is_ok()
+    }
+
     fn send(&self, command: ChatCommand) -> Result<(), String> {
         match command {
             ChatCommand::Send { text } => self.send_text(&text),

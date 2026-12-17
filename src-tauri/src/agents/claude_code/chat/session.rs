@@ -121,7 +121,10 @@ impl ChatSession for ClaudeChat {
         let mut inner = self.inner();
         let Some(path) = inner.transcript_path.clone() else { return Ok(Vec::new()) };
         let items = match read_history(&self.target, &path) {
-            Ok(items) => items,
+            Ok(items) => {
+                inner.loaded_transcript = Some(path);
+                items
+            }
             Err(e) => {
                 log::warn!("chat: storia non leggibile: {e}");
                 vec![ChatItem::Notice {
@@ -132,8 +135,11 @@ impl ChatSession for ClaudeChat {
             }
         };
         inner.mirror.seed(&items);
-        inner.loaded_transcript = Some(path);
         Ok(items)
+    }
+
+    fn ready_to_send(&self) -> bool {
+        self.inner().transcript_path.is_some()
     }
 
     fn send(&self, command: ChatCommand) -> Result<(), String> {

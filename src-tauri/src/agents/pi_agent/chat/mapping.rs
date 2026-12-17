@@ -163,7 +163,7 @@ impl History {
                 self.items.remove(at);
                 self.index = self.items.iter().enumerate().map(|(at, item)| (item.id().to_string(), at)).collect();
             }
-            ChatEvent::Snapshot { .. } | ChatEvent::Closed { .. } => {}
+            ChatEvent::Snapshot { .. } | ChatEvent::UsageUpdated { .. } | ChatEvent::Closed { .. } => {}
         }
     }
 }
@@ -210,7 +210,8 @@ impl Mirror {
         if self.sent.len() > MAX_SENT {
             self.sent.pop_front();
         }
-        let item = ChatItem::User { id: id.clone(), text: text.to_string(), origin: ChatOrigin::Chat, truncated: false };
+        let item =
+            ChatItem::User { id: id.clone(), text: text.to_string(), origin: ChatOrigin::Chat, truncated: false };
         (id, vec![upsert(item)])
     }
 

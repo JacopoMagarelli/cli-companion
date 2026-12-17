@@ -49,10 +49,15 @@ fn has_notice(events: &Events, wanted: NoticeLevel) -> bool {
 
 /// Gli id dei messaggi dell'utente emessi, in ordine (un `Upsert` per riga).
 fn user_ids(events: &Events) -> Vec<String> {
-    events.lock().unwrap().iter().filter_map(|event| match event {
-        ChatEvent::Upsert { item: ChatItem::User { id, .. } } => Some(id.clone()),
-        _ => None,
-    }).collect()
+    events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|event| match event {
+            ChatEvent::Upsert { item: ChatItem::User { id, .. } } => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Il testo dell'ultimo upsert della risposta `id`, se c'e'.
@@ -122,12 +127,16 @@ fn a_sent_message_appears_immediately_and_the_echo_replaces_it_without_duplicati
 
     let last_user = {
         let events = events.lock().unwrap();
-        events.iter().rev().find_map(|event| match event {
-            ChatEvent::Upsert { item: ChatItem::User { id, text, origin, .. } } => {
-                Some((id.clone(), text.clone(), *origin))
-            }
-            _ => None,
-        }).unwrap()
+        events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                ChatEvent::Upsert { item: ChatItem::User { id, text, origin, .. } } => {
+                    Some((id.clone(), text.clone(), *origin))
+                }
+                _ => None,
+            })
+            .unwrap()
     };
     assert_eq!(last_user, ("user:local:1".to_string(), "ciao".to_string(), ChatOrigin::Chat));
 
@@ -138,6 +147,7 @@ fn a_sent_message_appears_immediately_and_the_echo_replaces_it_without_duplicati
 #[test]
 fn commands_before_the_link_or_with_bad_content_are_refused_with_a_reason() {
     let (chat, _events) = chat();
+    assert!(!chat.ready_to_send());
     let unlinked = send(&chat, "ciao").unwrap_err();
     assert!(unlinked.contains("non e' ancora collegato"), "{unlinked}");
     assert!(chat.send(ChatCommand::Interrupt).unwrap_err().contains("non e' ancora collegato"));
@@ -153,6 +163,7 @@ fn the_largest_message_full_of_escapes_still_reaches_the_extension() {
     let mut bridge = Bridge::start();
     let (chat, _events) = chat();
     link(&bridge, &chat);
+    assert!(chat.ready_to_send());
     // Ogni carattere di controllo diventa 6 byte in JSON: la riga supera di molto i vecchi 64 KiB.
     let heavy = "\x01".repeat(SEND_TEXT_MAX);
     let line = send_line(&heavy);

@@ -185,6 +185,11 @@ pub trait ChatSession: Send + Sync {
     /// Lo stato attuale della conversazione.
     fn snapshot(&self) -> Result<Vec<ChatItem>, String>;
 
+    /// Whether a newly launched session can accept the first message.
+    fn ready_to_send(&self) -> bool {
+        true
+    }
+
     /// Esegue un comando dell'utente.
     fn send(&self, command: ChatCommand) -> Result<(), String>;
 

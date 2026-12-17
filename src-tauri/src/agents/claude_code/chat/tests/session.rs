@@ -259,8 +259,10 @@ fn a_transcript_that_arrives_after_the_open_republishes_the_history_once() {
     // La chat si apre prima dell'hook SessionStart: nessuna storia.
     let f = open(None);
     assert_eq!(f.chat.snapshot().unwrap(), []);
+    assert!(!f.chat.ready_to_send());
     // L'hook arriva dopo: la storia si legge e si rimanda come Snapshot.
     f.chat.on_transcript(&path);
+    assert!(f.chat.ready_to_send());
     let events = f.take_events();
     let items = match events.as_slice() {
         [ChatEvent::Snapshot { items }] => items.clone(),
@@ -270,6 +272,19 @@ fn a_transcript_that_arrives_after_the_open_republishes_the_history_once() {
     // Lo stesso path ripetuto non riemette la storia sopra i messaggi nuovi.
     f.chat.on_transcript(&path);
     assert!(f.take_events().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_failed_initial_read_can_retry_the_same_transcript() {
+    let (dir, path) = transcript("retry", "");
+    std::fs::remove_file(&path).unwrap();
+    let f = open(Some(&path));
+    assert!(matches!(f.chat.snapshot().unwrap().as_slice(), [ChatItem::Notice { .. }]));
+    let line = json!({ "type": "user", "uuid": "u1", "message": { "content": "hi" } });
+    std::fs::write(&path, line.to_string()).unwrap();
+    f.chat.on_transcript(&path);
+    assert!(matches!(f.take_events().as_slice(), [ChatEvent::Snapshot { items }] if items.len() == 1));
     let _ = std::fs::remove_dir_all(dir);
 }
 
