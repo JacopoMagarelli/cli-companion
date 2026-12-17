@@ -256,6 +256,7 @@ pub fn on_hook(app: &AppHandle, payload: &NotifyPayload) {
     let hub = app.state::<ChatHub>();
     if let Some(path) = payload.transcript_path.as_deref() {
         hub.remember_transcript(tab_id, &payload.agent, path);
+        hub.transcript(tab_id, &payload.agent, path);
     }
     if let Some(frame) = &payload.chat {
         hub.frame(tab_id, &payload.agent, frame);

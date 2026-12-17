@@ -221,6 +221,11 @@ pub trait ChatSession: Send + Sync {
     /// incomprensibile si ignora.
     fn on_frame(&self, frame: &Value);
 
+    /// Un hook del tab ha indicato il transcript della sessione: l'adattatore
+    /// puo' rileggerlo se la chat si e' aperta prima di conoscerlo (es. un tab
+    /// ripristinato che riparte con `--resume`). Di base non fa nulla.
+    fn on_transcript(&self, _path: &str) {}
+
     /// Chiude la sorgente. Idempotente.
     fn close(&self);
 }

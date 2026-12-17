@@ -278,6 +278,16 @@ impl ChatHub {
         }
     }
 
+    /// Consegna il transcript indicato da un hook alla chat aperta del tab, se e'
+    /// dello stesso agente e la sorgente non ha chiuso: l'adattatore puo'
+    /// rileggerlo (es. la chat si e' aperta prima di conoscere il path).
+    pub fn transcript(&self, tab_id: &str, agent_id: &str, path: &str) {
+        let Some(tab) = self.tab(tab_id) else { return };
+        if tab.agent_id == agent_id && !lock(&tab.live.state).is_closed() {
+            tab.session.on_transcript(path);
+        }
+    }
+
     /// Chiude tutte le chat (uscita dall'app).
     pub fn close_all(&self) {
         let tabs: Vec<_> = lock(&self.tabs).drain().map(|(_, tab)| tab).collect();
