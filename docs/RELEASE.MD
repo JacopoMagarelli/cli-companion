@@ -401,6 +401,17 @@ below, per version, before the tag.
 - **Storage compatibility** — board schema 6 adds standby and global rank. Older versions set newer
   boards aside. Downgrading is unsupported.
 
+### v1.2.0 — chat drafts, reasoning controls and usage
+
+> [!WARNING]
+> New manual Codex sessions start with full access. Codex can execute commands without approval prompts or sandbox restrictions. Use this mode only in trusted workspaces. Automated workers keep their configured permission policy.
+
+- Compose a prompt, attach files and choose a model and reasoning level before the agent starts. The first send launches the session.
+- The New Session menu is shorter and reasoning levels have a separate selector.
+- Click the context ring to see capacity, usage, remaining context and input/output tokens where the provider reports them.
+- Chat messages appear immediately. Claude Code can recover history when a transcript becomes readable after startup.
+- Compact dialogs and English project documentation.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`
