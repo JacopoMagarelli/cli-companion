@@ -111,7 +111,7 @@ fn a_sent_message_appears_immediately_and_the_echo_reuses_its_id() {
         match items.as_slice() {
             [ChatItem::User { id, text, origin, truncated }] => {
                 assert_eq!(*origin, ChatOrigin::Chat);
-                assert_eq!(*truncated, false);
+                assert!(!*truncated);
                 assert_eq!(text.as_str(), "hello");
                 assert!(id.starts_with("user:local:"), "{id}");
                 id.to_string()
@@ -128,7 +128,7 @@ fn a_sent_message_appears_immediately_and_the_echo_reuses_its_id() {
             assert_eq!(id.as_str(), provisional.as_str());
             assert_eq!(text.as_str(), "hello");
             assert_eq!(*origin, ChatOrigin::Chat);
-            assert_eq!(*truncated, false);
+            assert!(!*truncated);
         }
         other => panic!("atteso un solo User in eco, ricevuto {other:?}"),
     }

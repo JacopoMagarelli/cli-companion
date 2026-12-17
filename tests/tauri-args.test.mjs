@@ -18,6 +18,7 @@ function rustCommands() {
   for (const file of [
     "pty/mod.rs",
     "workspaces/commands.rs",
+    "workspaces/defaults.rs",
     "workspaces/launches.rs",
     "workspaces/explorer.rs",
     "workspaces/open_with.rs",
@@ -26,6 +27,7 @@ function rustCommands() {
     "git/commands.rs",
     "git/publish.rs",
     "files/commands.rs",
+    "favicon/commands.rs",
     "chat/commands.rs",
     "chat/launch.rs",
     "attachments/commands.rs",
@@ -38,6 +40,7 @@ function rustCommands() {
     "automation/commands.rs",
     "automation/auto.rs",
     "launch_settings.rs",
+    "notify_sounds/commands.rs",
     "bots.rs",
     "bots/commands.rs",
     "project/commands.rs",

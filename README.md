@@ -35,9 +35,22 @@ long-running team around your repositories:
   maximize with the button, a double-click, or <kbd>Ctrl+Shift+M</kbd>). On exit the app saves tabs,
   groups, layout, and scrollback, and restores them on the next launch (including Claude Code
   session resume).
-- **Tasks Manager** — a per-workspace task queue executed by a deterministic scheduler and
+- **Chat** — write your first prompt, attach files and choose the model and reasoning level before
+  launching an agent. Click the context ring for token usage and available capacity where supported.
+  Manual Codex sessions start with full access, without sandboxing or command approvals. Automated
+  workers use the workspace permission policy.
+- **Workspace preferences** — choose worker permissions and delivery defaults for new workspaces.
+  The sidebar and workspace header show project icons found locally.
+- **Notifications** — choose a file or record up to eight seconds for each notification sound under
+  Settings → App → General → Sounds.
+- **Tasks Manager** — choose per-project queues or a single global queue, with a deterministic scheduler and
   self-delivering workers, with a proposal flow, dependency graph, review and planning task kinds,
   optional E2E gating, and delivery via commit, push, local merge, or PR.
+  Put tasks on standby when queuing, accepting or retrying them. Release sends them to the end of
+  the queue. Tasks waiting for a disabled agent stay queued until an agent is available.
+  Under Settings → App → Hours, global mode allows 1–16 concurrent tasks across workspaces (default 1).
+  Reorder tasks on Home by dragging, moving to the top or pressing Alt+↑/↓. A blocked project does
+  not hold up other projects.
 - **Project layer** (optional) — a roadmap of milestones and goals, a backlog, and recorded
   decisions on top of the queue, for a long-term view without tracking files in the repo.
 - **Coding-agent integrations** — a plugin/extension per agent for end-of-turn notifications, an

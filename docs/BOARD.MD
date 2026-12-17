@@ -63,7 +63,7 @@ are ignored (no `deny_unknown_fields`).
   "max_parallel": 3,      // 1..=16: parallel workers (applies only in parallel mode)
   "paused": false,        // queue paused: no new starts
   "updated_at": 0,
-  "tasks": [ /* Task, the array order IS the queue order */ ],
+  "tasks": [ /* Task, array order determines the project queue, rank determines the global queue */ ],
   "proposals": [ /* pending Proposal */ ]
 }
 ```
@@ -86,7 +86,8 @@ Task:
   "bot": "general",         // Bot running the task (omitted in old tasks, which behave as before); agent, model, effort, and skill below are the snapshot taken at acceptance
   "effort": null,           // Bot effort, omitted if absent; at start it goes into AutomationRequest.effort: a level unsupported by the agent is ignored with a note on the task
   "skill": null,            // the Bot's SkillRef, omitted if absent; the worker loads it first (see get_task)
-  "status": "queued",       // queued | running | done | failed
+  "rank": 2048,             // optional global position, lower ranks first
+  "status": "queued",       // queued | standby | running | done | failed
   "fail_reason": null,      // only if failed, omitted if absent: worker_failed | worker_exited | stopped | interrupted | start_failed (written by the transition that takes the task to failed; cleared by "Retry"; tasks failed before it existed stay without: unknown reason, the UI shows nothing)
   "worker_status": null,    // starting | running | background | needs_input | idle | awaiting_answer | delivering | ... (see "Worker phases")
   "session": null,          // the current worker's tab
@@ -166,7 +167,7 @@ Proposal:
 ```
 
 Limits: 200 tasks per board, 20 tasks per proposal, 20 pending proposals per board. The 200 limit
-counts only queued or running tasks (`queued` and `running`): `done` and `failed` tasks stay as
+counts unfinished tasks (`queued`, `standby` and `running`): `done` and `failed` tasks stay as
 history and don't count.
 
 ### A task's agent and model
@@ -235,6 +236,7 @@ history and don't count.
 
 | status | UI | notes |
 |---|---|---|
+| `standby` | **Standby** | Held until the user releases it. Dependents wait for it. It counts toward the board limit and never starts automatically. |
 | `queued` | **To do** | starts when: queue not paused, window open (if the workspace uses it), all dependencies `done`, free slot. With dependencies not `done` the view exposes `waiting_on`; if one of them (even indirectly) is `failed` it also exposes `blocked_by`. |
 | `running` | **In progress** | with `worker_status` `needs_input` or `idle` the view exposes `attention: true` → "Needs attention" badge. With `worker_status` `awaiting_answer` the worker is waiting for the answer to a question: it's "waiting for the user" but **not** `attention` (no badge, the Task panel and the Tasks Manager show it as "Awaiting an answer"). |
 | `done` | **Done** | delivered. Terminal. Unblocks dependents. |
@@ -268,7 +270,7 @@ session that's no longer the task's is refused (`Stale`) and changes nothing.
 ### Worker phases
 
 The queue shows the phase of a `running` task with a single list: **Prepare · Work · Verify ·
-Deliver**. The phases aren't task states (`TaskStatus` stays `queued | running | done | failed`,
+Deliver**. The phases aren't task states (`TaskStatus` stays `queued | standby | running | done | failed`,
 `board.json` and the MCP tools don't change shape): the frontend view (`TaskView`) exposes `phase`,
 derived and never saved (`preparing | working | verifying | delivering`, absent outside `running`;
 `board/phase.rs`). `to_json`, i.e. the JSON of `get_task_details` and `update_task`, removes it.
@@ -292,8 +294,8 @@ is `passed`. For tasks without E2E the app has no signal and the phase stays `wo
 "Waiting for you" (`attention` or `question`) is a mark on top of the phase, not a phase; `delivering`
 isn't `attention`.
 
-`BoardView` = board + per task: `waiting_on: string[]` (dependencies not `done`, only for `queued`),
-`blocked_by: string[]` (only for `queued`: the `failed` tasks it depends on, directly or not; never on
+`BoardView` = board + per task: `waiting_on: string[]` (dependencies not `done`, only for `queued` and `standby`),
+`blocked_by: string[]` (only for `queued` and `standby`: the `failed` tasks it depends on, directly or not; never on
 disk; empty if not blocked), `attention: bool`, `question?: TaskQuestion` (the pending question, if
 any; the UI shows it in the task detail, "Worker question"), `allowed_actions`, `can_edit`,
 `can_reorder`, and `cascade` (see "Allowed actions"); + `rev` monotonic (as today), `schedule_blocked:
@@ -330,15 +332,16 @@ default with an inline warning.
 
 What can be done to a task depends only on its state; the table is a single one (`permits` in
 `board/lifecycle/actions.rs`) and the operation guards, the error messages, and the view read it.
-`TaskAction` is the action of `task_action`, `snake_case` on the wire: `retry`, `mark_done`, `stop`,
+`TaskAction` is the action of `task_action`, `snake_case` on the wire: `retry`, `retry_standby`, `standby`, `release`, `mark_done`, `stop`,
 `delete`, `delete_cascade`, `to_top`.
 
 | status | actions | edit (`can_edit`) | reorder (`can_reorder`) |
 |---|---|---|---|
-| `queued` | `to_top`, `delete`, `delete_cascade` | yes | yes |
+| `standby` | `release`, `delete`, `delete_cascade` | yes | no |
+| `queued` | `standby`, `to_top`, `delete`, `delete_cascade` | yes | yes |
 | `running` | `stop` | no | no |
 | `done` | none | no | no |
-| `failed` | `retry`, `mark_done`, `delete`, `delete_cascade` | yes | no |
+| `failed` | `retry`, `retry_standby`, `mark_done`, `delete`, `delete_cascade` | yes | no |
 
 Every task in the view carries, after the task fields, `waiting_on` and `attention` plus:
 
@@ -353,9 +356,9 @@ Every task in the view carries, after the task fields, `waiting_on` and `attenti
   `running` are the `running` ones among the task and its dependents. Empty for states that can't be
   deleted. The same computation (`board/cascade.rs`, a reverse-dependency index built once per view)
   serves `delete_cascade`, so the view and the action can't diverge;
-- `blocked_by: string[]`: for a `queued` task, the `failed` tasks it depends on, directly or not (in
+- `blocked_by: string[]`: for a `queued` or `standby` task, the `failed` tasks it depends on, directly or not (in
   queue order, never on disk). The same reverse-dependency index computes it: for each `failed`, its
-  `queued` dependents. A `done` task in between breaks the chain (it stays as is). Different from
+  `queued` and `standby` dependents. A `done` task in between breaks the chain (it stays as is). Different from
   `waiting_on`, which stays the list of dependencies not `done`; a task whose dependency is only
   `queued` or `running` isn't blocked.
 
@@ -364,11 +367,11 @@ Every task in the view carries, after the task fields, `waiting_on` and `attenti
 The file `<app_data>/boards/<workspace_id>.json` uses the app-wide envelope (the `store` module):
 
 ```jsonc
-{ "schema_version": 4, "data": { /* the board, as in "Data model" */ } }
+{ "schema_version": 6, "data": { /* the board, as in "Data model" */ } }
 ```
 
 The current version is the number of migration steps (`BOARD_MIGRATIONS` in `board/persist.rs`);
-today it's **4**. A file without an envelope is version 0: the format written by the app up to v0.12
+today it's **6**. A file without an envelope is version 0: the format written by the app up to v0.12
 and that of v0.11 (same fields, plus removed states and fields). Step 1 → 2
 (`board/legacy_settings.rs`) moves the worker fields of settings proposals into `worker_agents`; step
 2 → 3 (`v2_to_v3`, `board/legacy_goals.rs`) adds `goals: []` to v0.26 files, and step 3 → 4
@@ -377,6 +380,11 @@ and that of v0.11 (same fields, plus removed states and fields). Step 1 → 2
 from tasks and `goal`/`goal_id`/`auto_fix_hold` from proposals. The other tasks of the goal remain
 loose tasks, with their state. The old archive files `*.goals.*` on disk are ignored; the leftover
 worktrees of the removed `deliver` tasks stay on disk, no longer managed.
+
+Steps 4 → 5 (standby) and 5 → 6 (global rank) bump the version without rewriting task data.
+After loading all boards, `Registry::rank_unranked` appends unranked waiting tasks in sidebar
+order, then array order. The first timer pass saves the changes. Older apps set newer boards
+aside to avoid discarding ranks or misreading standby tasks.
 
 **Migration (`v0_to_v1`, `board/legacy.rs`).** A pure function on the file's JSON, without a clock
 and without app state; on v0.12's format it changes nothing. For v0.11 files:
@@ -434,6 +442,9 @@ archive is no longer read by the app; it's deleted together with the board (`del
 removal).
 
 ## Delivery (workspace setting)
+
+New workspaces copy delivery and worker permission defaults from Settings → App → Workspaces.
+Factory defaults are `commit` and `accept-edits`. Later changes leave existing workspaces intact.
 
 New `Workspace` field `delivery` (`#[serde(default)]`), Tauri command `set_delivery(id, delivery) ->
 Workspace`:
@@ -623,7 +634,7 @@ specifics and never loosen the security rules.
 
 ## Scheduler
 
-A pure function after every change (as today):
+In per-project mode (the default), each changed board runs the pure scheduler. Standby tasks are never candidates.
 
 1. Nothing if the board is `paused`, if the workspace is archived, or if it uses windows
    (`use_schedule`) and the window is closed.
@@ -652,6 +663,28 @@ the agent's default, and is always validated by the task's agent.
 
 No `plan_completed` event: the UI shows the state.
 
+### Global queue
+
+Settings → App → Hours selects `queue_mode` and `global_max_parallel` (1–16, default 1).
+In global mode, `board::schedule_global` runs across all boards after changes. It chooses ready
+queued tasks by rank, skipping archived, paused or unavailable projects, closed time windows,
+busy repositories, occupied no-git folders, unavailable agents and boards at capacity. Dependencies
+remain local. Running tasks count toward both limits and continue across mode or limit changes.
+Changing the settings triggers a fresh scheduling pass.
+
+- `TaskRef` pairs workspace and task IDs. `board::waiting_queue` sorts queued and standby tasks
+  by rank, breaking ties by board and array order. Ranks are maintained in both modes.
+  `Registry::rank_dirty` appends new, retried and released tasks with a step of 1024.
+  `board::place` uses gaps between ranks and renumbers when there is no space left.
+- Home shows the global queue and each task's workspace and waiting reason. Drag, use Move to top,
+  or press Alt+↑/↓. Project moves update global rank and global moves update the project array
+  through `Board::follow_rank`. Review fixes precede the first queued task in their project.
+- Standby tasks remain visible but cannot move. The workspace queue groups them below upcoming
+  tasks. Kanban puts them at the bottom of To do. Home and the current activity bar count them
+  separately. A held task requires no attention. Its dependents show what they are waiting for.
+- Only users may hold and release tasks. MCP tools stay workspace-scoped. `list_tasks` includes
+  standby in status filters and counts. Editing or deleting a held task follows queued task rules.
+
 ## Lifecycle
 
 ```text
@@ -663,9 +696,13 @@ queued --scheduler--> running --complete_task completed--> done (worktree cleanu
                          \--workspace archived--> queued (note "interrupted: the workspace was archived";
                                                     workers detach, E2E runs are cancelled)
 failed (session-end, tab open) --the same worker's complete_task--> done | failed (note "reopened: ...")
+failed --user: Retry on standby--> standby
+queued --user: Hold--> standby (in place)
+proposal --user: Accept on standby--> standby (all or selected tasks)
+standby --user: Release--> queued (at the end)
 failed --user: Retry--> queued (at the bottom of the queue; worktree and branch are reused)
-queued|failed --user/Intake: Delete--> removed (only without non-done dependents)
-queued|failed --user: Delete all--> removed together with the non-done dependents, direct and indirect
+queued|standby|failed --user/Intake: Delete--> removed (only without non-done dependents)
+queued|standby|failed --user: Delete all--> removed together with the non-done dependents, direct and indirect
                                          (all or nothing: if one is running, error and nothing changes)
 ```
 
@@ -924,20 +961,20 @@ Session (workspace = the tab's):
   deleting the Bot afterwards doesn't change already-queued tasks.
 - `list_tasks { status?: string[] }` → compact rows `{ id, title, status, kind? (`review` and `plan`),
   e2e? (only `true`), verdict? (if the report has one), attention?, waiting_on?, blocked_by? (ids of
-  the `failed` ones a `queued` task depends on), fail_reason? (only if `failed` and known),
+  the `failed` ones a `queued` or `standby` task depends on), fail_reason? (only if `failed` and known),
   agent_unavailable? (`{ agent, reason }`, see "A task's agent and model"), summary? (300), note?
   (200) }` + `counts` + `proposals_pending`.
 - `get_task_details { id }` → full task (text, report, worktree, `agent`, `model`) with its view
   (`agent_unavailable` included).
 - `update_task { id, title?, task?, depends_on?, repo?, bot?, agent?, model?, kind?, e2e?, goal? }` —
-  only `queued` or `failed`; `repo` only without a worktree. Returns the task without text. The agent
+  only `queued`, `standby` or `failed`; `repo` only without a worktree. Returns the task without text. The agent
   is rechecked only if the patch contains `agent`, `model`, or `bot` (`agent: null` = the workspace's
   or the global default, resolved now). If the task has a Bot, `agent` and `model` are cleared unless
   the patch contains them, and the Bot is resolved again (new snapshot); `bot: null` returns to the
   behaviour without a Bot and clears effort and skill. A patch without these keys leaves the snapshot
   as is; with `kind` the task's Bot must be able to run the new kind (see "Bot task kinds"). The title
   of a task whose agent was disabled is modified anyway.
-- `delete_task { id }` — only `queued`/`failed` and without non-`done` dependents.
+- `delete_task { id }` — only `queued`/`standby`/`failed` and without non-`done` dependents.
 - `get_proposal { id }` → the pending proposal with the full specs (`tasks`, `source_task`);
   `update_proposal { id, tasks }` replaces the tasks of a pending proposal (same schema and checks as
   `propose_tasks`, with the ids of the *other* pending proposals reserved; all or nothing, ids and
@@ -1136,11 +1173,11 @@ scheduler change).
   `verdict: "issues"`. There's no proposal to accept: `Board::queue_review_fixes`
   (`board/review_fixes.rs`) immediately queues the tasks, **in front of the first `queued`**, and each
   receives `origin` = the review's id. The **gate** is the proposal's new review (or all the proposed
-  tasks if there's none). Every `queued` task outside the proposal that depends, directly or not, on
+  tasks if there's none). Every `queued` or `standby` task outside the proposal that depends, directly or not, on
   the review or the reviewed tasks, plus the ids of the optional `blocks` parameter, waits for the
-  gate: it's added to its `depends_on`. Only the `queued` ones are rewritten: a `running` task can't
+  gate: it's added to its `depends_on`. Only queued and standby tasks are rewritten: a `running` task can't
   be blocked (it has its worker and dependencies are read at start), `done` and `failed` stay as they
-  are; `blocks` with a non-`queued` task, the review itself, or a task of the proposal is an error. The
+  are; `blocks` with a task outside the queue and standby, the review itself, or a task of the proposal is an error. The
   validation is all-or-nothing: a cycle (a fix that depends on a task that must wait for the fixes),
   too many dependencies, or an exceeded limit refuses the proposal without touching the board. The
   result is `{ status: "accepted", tasks, waiting, message }` (`waiting` = already-queued tasks that
@@ -1500,7 +1537,7 @@ initial verb isn't repeated (test `the_tasks_of_the_bots_of_a_kind_start_with_di
 
 ## Time windows (simplified)
 
-`schedule.json` unchanged (`enabled`, `windows`, `keep_awake`). Per workspace `use_schedule: bool`
+`schedule.json` stores `enabled`, `windows`, `keep_awake`, `queue_mode` and `global_max_parallel`. Per workspace `use_schedule: bool`
 (`#[serde(default)]`; migration: `auto_orchestrate.enabled == true` → `true`). Command
 `set_use_schedule(id, bool) -> Workspace`.
 - Scheduler gate: with schedule `enabled` and `use_schedule`, no task starts outside the window (the
@@ -1527,13 +1564,17 @@ camelCase arguments on the JS side.
 - `task_update(workspace_id, task_id, patch) -> BoardView` (same rules as `update_task`).
 - `task_action(workspace_id, task_id, action) -> BoardView`, `action` is a `TaskAction` (see "Allowed
   actions"; an unknown string is refused in deserialization) ∈ `retry` (failed → queued at the bottom) |
+  `retry_standby` (failed → standby) | `standby` (queued → standby) | `release` (standby → queued at the bottom) |
   `mark_done` (failed → done by hand: keeps report and worktree, unblocks dependents, doesn't verify or
   integrate the work) | `stop` (running → failed, closes the tab) | `delete` | `delete_cascade` |
-  `to_top` (queued → first in the queue). `delete_cascade` removes a queued/failed task together with
+  `to_top` (queued → first in the queue). `delete_cascade` removes a queued/standby/failed task together with
   the non-`done` tasks that depend on it, even indirectly (the `done` ones stay and lose the
   reference): if one of the tasks to remove is `running` it answers `cannot delete: <ids> are running,
   stop them first` without touching the board; every removed task's worktree is cleaned up. It's only a
   user action: the MCP tool `delete_task` doesn't expose it.
+- `queue_move(workspace_id, task_id, before_workspace_id?, before_task_id?) -> BoardView` moves
+  a queued task before another queued task across projects. Supply both target IDs or neither
+  to move to the end. Other affected boards emit `board-update`.
 - `task_move(workspace_id, task_id, before_id: Option<String>) -> BoardView`: reorders a `queued` task
   (before `before_id`, or at the bottom).
 - `e2e_run_repo(workspace_id, repo?: String) -> E2eRun`: manually launches the repository's E2E
@@ -1547,11 +1588,11 @@ camelCase arguments on the JS side.
   backend derives the path (the task's worktree or the repository folder + `junit`, for WSL workspaces
   converted to a `wsl.localhost` UNC path of the distro), never the frontend. Errors (Italian): no run,
   report no longer present (folder cleaned up).
-- `proposal_decide(workspace_id, proposal_id, accept) -> BoardView`. The app's automatic acceptance uses
+- `proposal_decide(workspace_id, proposal_id, accept, task_ids?, standby?) -> BoardView`. Set `standby: true` to hold all accepted tasks or just the selected IDs. The app's automatic acceptance uses
   the same function (`proposal_decide_with`), never this command.
 - `settings_proposal_decide(workspace_id, proposal_id, accept) -> { board, workspace? }` (see "Settings
   proposals").
-- `set_delivery`, `set_use_schedule` (workspace), `schedule_get`/`schedule_set` (unchanged).
+- `set_delivery`, `set_use_schedule` (workspace), `schedule_get`/`schedule_set` accept `per_project` or `global`. `ScheduleState.global_max_parallel_limits` supplies the bounds.
 - `workspace_detect_repos(workspace_id)` unchanged.
 - `automation_tab_closed(tab_id)`: the frontend closed an automatic tab (user, app, or shell exited);
   the backend closes the worker and, if the task is concluded, starts cleanup. `automation_sessions() ->
@@ -1649,7 +1690,7 @@ appear at the top.
   filter only in multi-repo, "Clear filters", empty state. Columns: Status, Title (+ subtitle: outcome
   or reason), Model, Updated (default sort, desc), Duration. Filters remembered per workspace. Footer
   "N of M tasks".
-- **Dependencies**: the current React Flow graph, cleaned up (nodes with the 4 states).
+- **Dependencies**: the current React Flow graph, cleaned up (nodes with the 5 states).
 - **Detail** (docked right side panel, the same for all views and also opened from the Task panel):
   state, id, title, actions per state (To do: Edit, To top of queue, Delete; In progress: Open terminal,
   Stop; Done: Open PR if there's a `pr_url`; Failed: Retry, Open terminal if the tab exists, Delete). If

@@ -388,6 +388,19 @@ below, per version, before the tag.
   `cli-companion` MCP server and its hooks, leaving the rest; already-approved hooks stay approved if
   the executable doesn't change. No need to move the existing profile: just update the app.
 
+### v1.1.0 — standby, global queue, project icons, defaults and sounds
+
+- **Task standby (#6)** lets you hold a queued task, accept a proposal on standby or retry a failed
+  task on standby. Release adds it to the back of the queue.
+- **Global queue (#9)** adds a shared concurrency limit in Settings → App → Hours. Reorder tasks
+  on Home by dragging, moving to the top or pressing Alt+↑/↓. Per-project queues remain the default.
+- **Project icons (#8)** appear in the sidebar and workspace header. Lookup stays inside the project.
+- **New workspace defaults (#7)** for delivery and worker permissions apply only to future workspaces.
+- **Custom sounds (#10)** replace either notification with an audio file or microphone recording
+  of up to eight seconds under Settings → App → General → Sounds.
+- **Storage compatibility** — board schema 6 adds standby and global rank. Older versions set newer
+  boards aside. Downgrading is unsupported.
+
 ## 6. Release checklist
 
 - [ ] `updater.config.json`: real `owner`/`repo`

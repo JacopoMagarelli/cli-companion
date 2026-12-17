@@ -21,7 +21,7 @@ on the project, [CONTRIBUTING.md](../CONTRIBUTING.md).
   `OpenConsole.exe` next to the executable, see `src-tauri/windows/conpty/README.md`), not the system
   one: on Windows 10 the latter redraws the coding agents' full-screen interfaces badly.
 - Persistence: **JSON** in the Tauri app-data dir. All structured files (`workspaces.json`,
-  `launch_settings.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
+  `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, `schedule.json`, `boards/<workspace_id>.json`) go through
   `store/` (envelope `{schema_version, data}`, migrations, dated backups, warnings). Exceptions:
   `session.json` and `scrollback/<tab_id>.txt` (frontend blobs, `session.rs`) and the archive of
   concluded tasks (`boards/archive/<workspace_id>.jsonl`, one line per task), written with
@@ -182,7 +182,7 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
    `AutomationState`).
 2. `setup`, in this order: `store::install_emitter` (from here a store warning becomes a
    `store-warning` event), `store::legacy::migrate_legacy_data` (copy of the old identifiers),
-   loading of `workspaces.json`, `launch_settings.json`, `bots.json`, the cleanup of the Agents HUB
+   loading of `workspaces.json`, `workspace_defaults.json`, `launch_settings.json`, `notify_sounds.json`, `bots.json`, the cleanup of the Agents HUB
    and connector data left by 0.31 (see "Agents HUB and connector data" in `store/`),
    `launch_migration::reconcile_at_startup` (after workspaces, launch settings, and bots: creates
    once, idempotently, the "derived Bot" `<bot>-<agent>` that a migrated default launch points at, a
@@ -227,9 +227,21 @@ They stay confined to the Tauri commands and the real host; the pure logic doesn
 
 ### A tab's chat
 
+New interactive chats start as drafts. The composer loads controls for the workspace target and
+holds the prompt, attachments, model and reasoning choice in memory. The first send prepares
+the launch, starts the terminal and waits for the bridge to accept input before claiming files.
+Restoring a pending tab keeps it pending. The app persists launch settings for started tabs.
+Manual Codex launches include `--dangerously-bypass-approvals-and-sandbox`. Automated workers
+use the workspace policy independently.
+
+The context ring reads `usage-updated` events. Codex reports current usage from
+`last.totalTokens`, capacity from `modelContextWindow` and cumulative input/output from `total`.
+The hub replays the latest figures after the snapshot. Other integrations can supply transcript
+or turn totals. The UI leaves unknown figures blank and never derives context from cumulative input.
+
 The "Terminal | Chat" selector is in the panel header (`PaneHeader`) and appears only if the tab's
 agent declares the `chat-bridge` contract (`capabilities` of `agent_profiles`); the chosen view is
-remembered per tab (`stores/paneView.ts`). The terminal stays mounted under the chat.
+remembered per tab (`stores/paneView.ts`). Once started, the terminal stays mounted under the chat.
 
 ```text
 agent adapter ──ChatSink::emit──▶ ChatHub / ChatState ──Channel<ChatEvent> per tab──▶ chatKeeper ──▶ ChatView
@@ -307,7 +319,8 @@ ChatSession::send  ◀──── ChatHub ◀──── chat_send / chat_inte
    `propose_tasks`): at acceptance `Board::check_specs` resolves it and copies agent, model, effort,
    and skill into the task (snapshot; changing the Bot afterwards doesn't touch the queued tasks).
    Tasks without `bot` behave as before.
-3. **Scheduler.** After every change (and at every timer round) `board::schedule` (pure) chooses the
+3. **Scheduler.** The registry assigns global ranks in both queue modes. After every change and
+   timer tick, `board::schedule` (per project) or `board::schedule_global` (all projects) chooses the
    startable tasks: queue not paused, window open, dependencies `done`, the task's agent ready
    (`AgentGate`), a free slot. Each chosen one moves to `running` and the registry emits
    `Effect::StartTask`.
@@ -387,7 +400,26 @@ are detailed here or, for the task queue, in [BOARD.MD](BOARD.MD).
 - `net.rs` (HTTP via a `curl` subprocess, without an extra network crate) and `ttl_cache.rs`
   (expiring cache for slow process results, like agent detection) are shared helpers.
 
+### Project icons
+
+`useFaviconSync` and `app/favicons.ts` load the cached icon with `workspace_favicon` and call
+`refresh_workspace_favicon` in the background. Archived projects are skipped. Missing icons
+are checked every five minutes and recent searches are reused for 15 seconds.
+`favicon/` searches the project root and configured repositories using fixed candidates and
+relative icon links from `index.html` and `public/index.html`. It never requests remote resources.
+Local reads use the Files tab's path checks and `Root::locate`. WSL uses a single process.
+The backend validates PNG, ICO, JPEG, GIF, WebP or SVG signatures and limits images to 256 KB.
+
+`favicons/<workspace_id>.json` stores the origin, type, SHA-256 fingerprint and base64 data.
+Removing or relocating the workspace invalidates this cache. `stores/favicons.ts` provides a
+data URL to `WorkspaceFavicon.tsx`, which renders a 16 px image in the sidebar and workspace
+header. SVG markup never enters the DOM. Missing icons fall back to the sidebar folder icon.
+
 ### `workspaces/` — the workspaces
+
+`defaults.rs` stores delivery and worker permission defaults in `workspace_defaults.json`.
+`settings/NewWorkspaceDefaults.tsx` uses the same controls as the workspace settings pages.
+Adding a workspace copies these values once. Existing workspaces and the default launch are independent.
 
 A workspace is a work folder (Windows or WSL distro) with its settings. File:
 `<app_data>/workspaces.json` (on `store/`, schema version 1; the list is read entry by entry, so an
@@ -954,6 +986,10 @@ with a warning.
 
 ### `board/` — the queue's model, lifecycle, and scheduler
 
+Schema 6 stores standby and global rank. See [Global queue](BOARD.MD#global-queue) for ordering,
+migration and scheduling details. Settings → App → Hours selects per-project or global scheduling.
+Home exposes the global queue. Standby tasks wait for explicit release in either mode.
+
 **Pure** part: no I/O, no `AppHandle`, time injected. Every workspace has a `Board` (a queue of
 `Task`s with dependencies, pending task and settings proposals); the integration with workers, git,
 and disk is in `automation/`. The contract with the frontend and the MCP tools is
@@ -961,7 +997,7 @@ and disk is in `automation/`. The contract with the frontend and the MCP tools i
 
 | File | Contents |
 |---|---|
-| `model.rs` | `Board`, `Task`, `Proposal`, `TaskStatus` (`queued|running|done|failed`), `WorktreeInfo`, constants (limits, standard notes) |
+| `model.rs` | `Board`, `Task`, `Proposal`, `TaskStatus` (`queued|standby|running|done|failed`), `WorktreeInfo`, constants (limits, standard notes) |
 | `state.rs` | `TaskState`: `Queued`, `Running(Run)` with phase `Preparing` (the app prepares worktree and setup, no worker) or `Live` (the worker's tab and its activity), `Done(Finished)`, `Failed { finished, cause }` |
 | `lifecycle.rs`, `lifecycle/` | **the only place that writes the task state**: `TaskEvent` applied with `Task::apply`; `actions.rs` has the `permits(state, operation)` table and `TaskAction`; `ops.rs` the `Board` methods (stop, retry, mark as done, workspace archiving) |
 | `queue.rs`, `cascade.rs` | specs, proposals (accept/discard), edit, reorder, deletion also cascading (reverse-dependency index) |
@@ -1192,7 +1228,7 @@ active the app blocks standby (Windows `SetThreadExecutionState`, a dedicated th
 
 ### `store/` — common JSON persistence
 
-A single component for all the app's structured files: `workspaces.json`, `launch_settings.json`,
+A single component for all the app's structured files: `workspaces.json`, `workspace_defaults.json`, `notify_sounds.json`, `launch_settings.json`,
 `bots.json`, `schedule.json`, one board per workspace (`boards/<workspace_id>.json`), and a
 workspace's Project (`projects/<workspace_id>.json`, only if the Project was enabled and modified). A
 file is described by a static `JsonFile<T>` (name + migration chain, and optionally
@@ -1381,6 +1417,25 @@ through it. Minimal capabilities in `capabilities/default.json`: the app's comma
 permissions, only the plugins' and the window's (`core:window:allow-destroy` for the close after
 saving, the undecorated title permissions, `opener:default`, `notification:default`,
 `dialog:allow-open`, clipboard, `updater`, `process:allow-restart`).
+
+### `notify_sounds/` — custom completion and attention sounds
+
+Settings → App → General → Sounds lets users preview, replace or reset each sound.
+`NotifySoundsSection.tsx` and `NotifySoundRow.tsx` use `stores/notifySounds.ts`. Input files are
+limited to 20 MB. Microphone capture uses the webview permission prompt and `MediaRecorder`,
+stops after eight seconds and requires confirmation after preview. Cleanup releases the microphone
+on completion, errors and navigation. File selection remains available if permission is denied.
+
+`lib/soundClip.ts` encodes 16-bit mono PCM WAV at 44.1 kHz. `notify_sound_set` receives the raw
+body and the `x-notify-sound-kind` header. Rust checks the 1 MiB limit, RIFF/WAVE structure,
+PCM fields, alignment, data size and duration (eight seconds plus 50 ms tolerance). It accepts
+one or two channels, 8–96 kHz and 8/16/24/32 bits per sample. The store writes
+`sounds/<ding|attention>.wav` atomically before updating `notify_sounds.json` in the same
+serialized operation. `notify_sound_read` revalidates the bytes. `notify_sounds_get` falls back
+to defaults for missing or invalid audio. `notify_sound_reset` restores the built-in sound.
+
+At startup `app/actions/notifySounds.ts` decodes custom audio with `OfflineAudioContext` and
+registers it in `lib/notifySound.ts`. Playback uses the synthesized sequence as a fallback.
 
 ## Frontend (`src/`)
 
@@ -1581,7 +1636,7 @@ src/
   Automatic tabs are excluded from session and scrollback save and aren't restored.
 - **Tasks Manager** (`components/tasks/`, `lib/board.ts`, `lib/boardLayout.ts`,
   `hooks/useBoards.ts`, `stores/boards.ts`): `lib/board.ts` (zero-dependency, tested) has the contract
-  types (`BoardView`, `Task`, `Proposal`, `Delivery`), the four states (+ "Needs attention" and
+  types (`BoardView`, `Task`, `Proposal`, `Delivery`), the five states (+ "Needs attention" and
   "Awaiting an answer", for a task with a pending question: the `question` state of `displayStatus`,
   distinct from attention) with labels and colours, selectors, search/filters, duration and delivery
   formats, `mergeBoard` for `rev`. `useBoardsSync` (mounted by `App`) loads `board_get` and listens
