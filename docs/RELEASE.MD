@@ -408,6 +408,26 @@ vanno scritte qui sotto, per versione, prima del tag.
   `cli-companion` e i suoi hook, lasciando il resto; gli hook già approvati restano approvati se
   l'eseguibile non cambia. Non serve spostare il profilo esistente: basta aggiornare l'app.
 
+### v1.1.0 — stand-by, coda globale, favicon, predefiniti e suoni
+
+- **Stand-by dei task.** Un task può restare pronto senza partire finché non lo rilasci: "Metti in
+  stand-by" su un task in coda, "Accetta in stand-by" su una proposta, "Riprova in stand-by" su un
+  fallito. Al rilascio torna in fondo alla coda. Compare in Coda, Bacheca, dettaglio, In attesa di te
+  e Home (#6).
+- **Coda globale.** In Impostazioni › App › Orari la nuova "Modalità della coda" sceglie tra Per
+  progetto (come prima) e Globale, con un limite di task in corso fra tutti i workspace. In Globale la
+  Home mostra la coda unica, da riordinare trascinando, con "In cima" o con Alt+↑/↓ (#9).
+- **Favicon dei progetti** nella sidebar e nell'intestazione del workspace, cercata solo dentro il
+  progetto, mai in rete (#8).
+- **Predefiniti per i nuovi workspace**: livello dei permessi dei worker e consegna, in Impostazioni ›
+  App › Workspace › Nuovi workspace. Valgono solo per i workspace aggiunti dopo (#7).
+- **Suoni personalizzati**: il ding di fine lavoro e il richiamo "serve una risposta" si sostituiscono
+  con un file audio o una registrazione dal microfono, al massimo 8 secondi (Impostazioni › App ›
+  Generale › Suoni) (#10).
+- **Formato dei dati.** Le board passano allo schema 6 (stato stand-by e rango globale dei task). Una
+  versione precedente dell'app, se riaperta, mette da parte la board come "più recente" invece di
+  leggerla male: il downgrade non è supportato.
+
 ## 6. Checklist release
 
 - [ ] `updater.config.json`: `owner`/`repo` reali
